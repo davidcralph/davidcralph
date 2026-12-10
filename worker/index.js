@@ -70,11 +70,13 @@ app.get('/', async (c) => {
   const overlaySvgUrl = `${new URL(c.req.url).origin}/overlay?text=${encodeURIComponent('Taken in ' + location)}`;
   const textOverlayUrl = `https://images.weserv.nl/?url=${encodeURIComponent(overlaySvgUrl)}&output=png`;
   const imageUrl = 'https://cdn.muetab.com/img/hd/' + id + '.webp';
+  const resizedUrl =
+    'https://images.weserv.nl/?url=' +
+    encodeURIComponent(imageUrl) +
+    '&w=1500&h=500&fit=cover&auto=format';
 
   const res = await fetch(
-    'https://images.weserv.nl/?url=' +
-      encodeURIComponent(imageUrl) +
-      '&w=1500&h=500&fit=cover&auto=format',
+    resizedUrl,
     {
       cf: {
         image: {
@@ -93,8 +95,13 @@ app.get('/', async (c) => {
       },
     },
   );
+  if (res.ok) return res;
 
-  return res;
+  // Overlay/resize failed (e.g. ERROR 9408 when an upstream 403s Cloudflare's fetcher):
+  // serve the photo without the caption, and as a last resort the original image.
+  const plain = await fetch(resizedUrl);
+  if (plain.ok) return plain;
+  return c.redirect(imageUrl, 307);
 });
 
 export default app;
