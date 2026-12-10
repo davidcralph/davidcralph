@@ -41,66 +41,45 @@ const photos = [
   },
 ];
 
-const escapeXml = (s) =>
-  s.replace(/[<>&'"]/g, (ch) => {
-    switch (ch) {
-      case '<':
-        return '&lt;';
-      case '>':
-        return '&gt;';
-      case '&':
-        return '&amp;';
-      case "'":
-        return '&apos;';
-      default:
-        return '&quot;';
-    }
-  });
+const font = {
+  url: 'https://cdn.jsdelivr.net/fontsource/fonts/poppins@latest/latin-700-normal.woff2',
+};
 
-app.get('/overlay', (c) => {
-  const text = c.req.query('text') ?? '';
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="450" height="90" viewBox="0 0 450 90"><rect width="450" height="90" fill="#000"/><text x="225" y="45" fill="#fff" font-family="sans-serif" font-size="28" font-weight="600" text-anchor="middle" dominant-baseline="central">${escapeXml(text)}</text></svg>`;
-  return c.body(svg, 200, { 'Content-Type': 'image/svg+xml' });
-});
+const captionBox = Uint8Array.from(
+  atob(
+    'iVBORw0KGgoAAAANSUhEUgAAAcIAAABaCAIAAACkOMGIAAAAjUlEQVR42u3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAICPAdsFAAF8tI+bAAAAAElFTkSuQmCC',
+  ),
+  (ch) => ch.charCodeAt(0),
+);
 
 app.get('/', async (c) => {
   const randomPhoto = photos[Math.floor(Math.random() * photos.length)];
   const { id, location } = randomPhoto;
 
-  const overlaySvgUrl = `${new URL(c.req.url).origin}/overlay?text=${encodeURIComponent('Taken in ' + location)}`;
-  const textOverlayUrl = `https://images.weserv.nl/?url=${encodeURIComponent(overlaySvgUrl)}&output=png`;
   const imageUrl = 'https://cdn.muetab.com/img/hd/' + id + '.webp';
-  const resizedUrl =
-    'https://images.weserv.nl/?url=' +
-    encodeURIComponent(imageUrl) +
-    '&w=1500&h=500&fit=cover&auto=format';
+  const resize = { width: 1500, height: 500, fit: 'cover' };
 
-  const res = await fetch(
-    resizedUrl,
-    {
-      cf: {
-        image: {
-          draw: [
-            {
-              url: textOverlayUrl,
-              bottom: 0,
-              left: 0,
-              width: 250,
-              height: 225,
-              fit: 'contain',
-              opacity: 0.9,
-            },
-          ],
-        },
-      },
-    },
-  );
-  if (res.ok) return res;
+  try {
+    const photo = await fetch(imageUrl);
+    if (!photo.ok) throw new Error('photo ' + photo.status);
 
-  // Overlay/resize failed (e.g. ERROR 9408 when an upstream 403s Cloudflare's fetcher):
-  // serve the photo without the caption, and as a last resort the original image.
-  const plain = await fetch(resizedUrl);
+    const caption = c.env.IMAGES.input(new Blob([captionBox]).stream())
+      .draw(c.env.IMAGES.text('Taken in ' + location, { font, color: '#ffffff', size: 17 }), {})
+      .transform({ width: 250 });
+
+    const out = await c.env.IMAGES.input(photo.body)
+      .transform(resize)
+      .draw(caption, { bottom: 0, left: 0, opacity: 0.9 })
+      .output({ format: 'image/jpeg' });
+
+    return out.response();
+  } catch (err) {
+    console.error('caption failed', err);
+  }
+
+  const plain = await fetch(imageUrl, { cf: { image: resize } });
   if (plain.ok) return plain;
+
   return c.redirect(imageUrl, 307);
 });
 

@@ -1,5 +1,8 @@
 {
   "name": "davidcralph-worker",
   "compatibility_date": "2026-05-10",
-  "main": "./index.js"
+  "main": "./index.js",
+  "images": {
+    "binding": "IMAGES"
+  }
 }
